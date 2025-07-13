@@ -15,8 +15,6 @@
   <i>Multi-account Twitter/X automation system with Telegram bot control</i>
 </p>
 
-> _See [COMMANDS.md](./COMMANDS.md) for a full list of commands and buttons._
-
 ---
 
 ## 🖼️ Скріншоти

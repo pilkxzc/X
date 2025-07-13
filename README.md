@@ -25,7 +25,7 @@
 
 | Головне меню | Завдання | Рандомізатор |
 |:---:|:---:|:---:|
-| ![main_menu](screenshots/main_menu.png) | ![tasks](screenshots/tasks.png) | ![randomizer](screenshots/randomizer.png) |
+| ![main_menu](main_menu.png) | ![tasks](tasks.png) | ![randomizer](randomizer.png) |
 
 ---
 

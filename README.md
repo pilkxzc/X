@@ -227,7 +227,7 @@ IP:PORT:USERNAME:PASSWORD
 
 ## 📋 Документація
 
-- **Повний список команд і кнопок:** [COMMANDS.md](./COMMANDS.md)
+- **Повний список команд і кнопок:** [COMMANDS.md](COMMANDS.md/COMMANDS.md)
 - **Як додавати профілі:** через Telegram-бота або вручну (див. вище)
 - **Як працювати з проксі:** автоматичне призначення, тестування, статистика
 - **Як запускати:**
@@ -252,12 +252,6 @@ IP:PORT:USERNAME:PASSWORD
 ## 🤝 Contributing
 
 Pull requests are welcome! For major changes, please open an issue first to discuss what you would like to change.
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License. See the [LICENSE](./LICENSE) file for details.
 
 ---
 

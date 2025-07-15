@@ -1,0 +1,51 @@
+{
+  "logs": [
+    {
+      "timestamp": "2025-07-14T20:20:42.405916",
+      "task_id": 1,
+      "type": "like",
+      "target_url": "https://x.com/megymin_xz/status/1944728528907280421",
+      "success": false
+    },
+    {
+      "timestamp": "2025-07-14T20:46:01.468508",
+      "task_id": 1,
+      "type": "like",
+      "target_url": "https://x.com/megymin_xz/status/1943602120126586927?s=19",
+      "success": true
+    },
+    {
+      "timestamp": "2025-07-14T20:58:32.525618",
+      "task_id": 2,
+      "type": "like",
+      "target_url": "https://x.com/megymin_xz/status/1943593714540016015?s=19",
+      "success": true
+    },
+    {
+      "timestamp": "2025-07-14T20:59:40.264925",
+      "task_id": 3,
+      "type": "like",
+      "target_url": "https://x.com/megymin_xz/status/1943145979634467166?s=19",
+      "success": true
+    },
+    {
+      "timestamp": "2025-07-14T22:08:19.574105",
+      "task_id": 1,
+      "type": "like",
+      "target_url": "https://x.com/PiklsXz/status/1476491610875703303",
+      "success": true
+    },
+    {
+      "timestamp": "2025-07-14T22:26:25.295610",
+      "task_id": 2,
+      "type": "like",
+      "target_url": "https://x.com/megymin_xz/status/1942948158897574100",
+      "success": false
+    }
+  ],
+  "stats": {
+    "total_tasks": 6,
+    "successful": 4,
+    "failed": 2
+  }
+}

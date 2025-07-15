@@ -1,0 +1,16 @@
+{
+  "logs": [
+    {
+      "timestamp": "2025-07-14T22:19:54.467331",
+      "task_id": 2,
+      "type": "like",
+      "target_url": "https://x.com/megymin_xz/status/1942948158897574100",
+      "success": false
+    }
+  ],
+  "stats": {
+    "total_tasks": 1,
+    "successful": 0,
+    "failed": 1
+  }
+}

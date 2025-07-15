@@ -1,0 +1,11 @@
+{
+  "tasks": [
+    {
+      "task_id": 1,
+      "type": "like",
+      "target_url": "https://x.com/megymin_xz/status/1944728528907280421",
+      "status": "running",
+      "count": 100
+    }
+  ]
+}

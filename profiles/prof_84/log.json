@@ -1,0 +1,37 @@
+{
+  "logs": [
+    {
+      "timestamp": "2025-07-14T22:07:18.561069",
+      "task_id": 1,
+      "type": "like",
+      "target_url": "https://x.com/PiklsXz/status/1476491610875703303",
+      "success": true
+    },
+    {
+      "timestamp": "2025-07-14T22:17:55.610263",
+      "task_id": 3,
+      "type": "like",
+      "target_url": "https://x.com/megymin_xz/status/1942935433886814558",
+      "success": true
+    },
+    {
+      "timestamp": "2025-07-14T22:24:42.392817",
+      "task_id": 2,
+      "type": "like",
+      "target_url": "https://x.com/megymin_xz/status/1942948158897574100",
+      "success": true
+    },
+    {
+      "timestamp": "2025-07-14T23:02:54.229599",
+      "task_id": 1,
+      "type": "like",
+      "target_url": "https://x.com/megymin_xz/status/1944728528907280421",
+      "success": false
+    }
+  ],
+  "stats": {
+    "total_tasks": 4,
+    "successful": 3,
+    "failed": 1
+  }
+}

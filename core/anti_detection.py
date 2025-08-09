@@ -9,9 +9,9 @@ import hashlib
 import base64
 import json
 import os
+import logging
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
-import logging
 
 
 class DeviceFingerprintManager:
@@ -76,6 +76,16 @@ class DeviceFingerprintManager:
         }
         
         return fingerprint
+    
+    def _save_fingerprint(self, fingerprint):
+        """Зберігає fingerprint у файл"""
+        try:
+            os.makedirs(os.path.dirname(self.fingerprint_file), exist_ok=True)
+            with open(self.fingerprint_file, 'w', encoding='utf-8') as f:
+                json.dump(fingerprint, f, indent=2, ensure_ascii=False)
+            self.logger.info("Device fingerprint збережено")
+        except Exception as e:
+            self.logger.error(f"Помилка збереження fingerprint: {e}")
     
     def _generate_hardware_specs(self):
         """Генерує рандомні hardware характеристики"""
@@ -263,6 +273,17 @@ class DeviceFingerprintManager:
         """Повертає device fingerprint"""
         return self.fingerprint
     
+    def get_current_fingerprint(self):
+        """Повертає поточний fingerprint"""
+        return self.fingerprint
+    
+    def generate_realistic_fingerprint(self):
+        """Генерує новий реалістичний fingerprint"""
+        fingerprint = self._generate_device_fingerprint()
+        self.fingerprint = fingerprint
+        self._save_fingerprint(fingerprint)
+        return fingerprint
+    
     def apply_to_page(self, page):
         """Застосовує fingerprint до сторінки"""
         return page.add_init_script(f"""
@@ -383,10 +404,66 @@ class DeviceFingerprintManager:
 class CookieRandomizer:
     """Управляє рандомізацією кукі та браузера стану"""
     
-    def __init__(self, profile_path):
+    def __init__(self, profile_path: str):
         self.profile_path = profile_path
         self.logger = logging.getLogger(f'CookieRandomizer_{os.path.basename(profile_path)}')
+    
+    def apply_random_cookies(self, driver):
+        """Застосовує рандомні кукі до Selenium WebDriver"""
+        try:
+            # Генеруємо випадкові кукі
+            random_cookies = self._generate_random_cookies()
+            
+            for cookie in random_cookies:
+                try:
+                    driver.add_cookie(cookie)
+                except Exception as e:
+                    self.logger.debug(f"Could not add cookie {cookie['name']}: {e}")
+            
+            self.logger.debug(f"Applied {len(random_cookies)} random cookies")
+            
+        except Exception as e:
+            self.logger.error(f"Error applying random cookies: {e}")
+    
+    def _generate_random_cookies(self) -> List[Dict[str, str]]:
+        """Генерує список випадкових кукі"""
+        cookies = []
         
+        # Базові кукі для симуляції попередньої активності
+        base_cookies = [
+            {
+                "name": "session_id", 
+                "value": str(uuid.uuid4()),
+                "domain": ".twitter.com",
+                "path": "/"
+            },
+            {
+                "name": "user_pref", 
+                "value": random.choice(["dark", "light"]),
+                "domain": ".twitter.com",
+                "path": "/"
+            },
+            {
+                "name": "lang", 
+                "value": random.choice(["en", "uk", "es", "fr", "de"]),
+                "domain": ".twitter.com",
+                "path": "/"
+            },
+            {
+                "name": "visited_count", 
+                "value": str(random.randint(1, 50)),
+                "domain": ".twitter.com",
+                "path": "/"
+            },
+            {
+                "name": "last_activity", 
+                "value": str(int(time.time()) - random.randint(3600, 86400)),
+                "domain": ".twitter.com",
+                "path": "/"
+            }
+        ]
+        
+        return base_cookies
     def generate_random_cookies(self, domain="twitter.com"):
         """Генерує рандомні початкові кукі для домену"""
         cookies = []

@@ -7,8 +7,14 @@ import shutil
 import sys
 from pathlib import Path
 
-def cleanup_browser_data():
-    """Очищає всі дані браузера в профілях"""
+def cleanup_browser_data(specific_profile=None, clean_cache_only=False):
+    """
+    Очищає дані браузера в профілях
+    
+    Args:
+        specific_profile: Назва конкретного профілю для очищення (опціонально)
+        clean_cache_only: Якщо True, очищає тільки кеш, зберігаючи сесії
+    """
     
     print("🧹 ОЧИЩЕННЯ ДАНИХ БРАУЗЕРА")
     print("=" * 40)
@@ -20,29 +26,71 @@ def cleanup_browser_data():
         return False
     
     cleaned_count = 0
+    items_to_clean = []
     
     try:
-        # Знаходимо всі профілі
-        for item in os.listdir(profiles_dir):
-            if item.startswith("prof_") and os.path.isdir(os.path.join(profiles_dir, item)):
-                profile_path = os.path.join(profiles_dir, item)
-                browser_data_path = os.path.join(profile_path, "browser_data")
+        # Визначаємо що очищати
+        if specific_profile:
+            if specific_profile.startswith("prof_"):
+                items_to_clean = [specific_profile]
+            else:
+                items_to_clean = [f"prof_{specific_profile}"]
+        else:
+            # Знаходимо всі профілі
+            for item in os.listdir(profiles_dir):
+                if item.startswith("prof_") and os.path.isdir(os.path.join(profiles_dir, item)):
+                    items_to_clean.append(item)
+        
+        for item in items_to_clean:
+            profile_path = os.path.join(profiles_dir, item)
+            
+            if not os.path.exists(profile_path):
+                print(f"❌ Профіль {item} не існує")
+                continue
                 
-                if os.path.exists(browser_data_path):
-                    try:
-                        # Видаляємо папку browser_data
+            browser_data_path = os.path.join(profile_path, "browser_data")
+            
+            if os.path.exists(browser_data_path):
+                try:
+                    if clean_cache_only:
+                        # Очищаємо тільки кеш, зберігаючи важливі дані
+                        cache_folders = [
+                            "Default/Cache", "Default/Code Cache", "Default/GPUCache",
+                            "Default/Service Worker/CacheStorage", "Default/WebStorage",
+                            "ShaderCache", "Default/DawnCache"
+                        ]
+                        
+                        cleaned_items = 0
+                        for cache_folder in cache_folders:
+                            cache_path = os.path.join(browser_data_path, cache_folder)
+                            if os.path.exists(cache_path):
+                                shutil.rmtree(cache_path, ignore_errors=True)
+                                cleaned_items += 1
+                        
+                        print(f"🗑️ Очищено кеш: {item} ({cleaned_items} елементів)")
+                    else:
+                        # Повне очищення
                         shutil.rmtree(browser_data_path)
-                        cleaned_count += 1
-                        print(f"✅ Очищено: {item}/browser_data")
-                    except Exception as e:
-                        print(f"❌ Помилка очищення {item}: {e}")
-                else:
-                    print(f"ℹ️ {item}: browser_data не існує")
+                        # Створюємо нову папку
+                        os.makedirs(browser_data_path, exist_ok=True)
+                        print(f"✅ Повністю очищено: {item}/browser_data")
+                    
+                    cleaned_count += 1
+                    
+                except Exception as e:
+                    print(f"❌ Помилка очищення {item}: {e}")
+            else:
+                print(f"ℹ️ {item}: browser_data не існує")
         
-        print(f"\n🎉 Очищено {cleaned_count} профілів")
-        print("💡 При наступному запуску браузерів будуть створені нові чисті профілі")
+        if cleaned_count > 0:
+            action_type = "кеш" if clean_cache_only else "повні дані"
+            print(f"\n🎉 Очищено {action_type} для {cleaned_count} профілів")
+            if not clean_cache_only:
+                print("💡 При наступному запуску браузерів будуть створені нові чисті профілі")
+        else:
+            print("\n❌ Нічого не очищено")
         
-        return True
+        return cleaned_count > 0
         
     except Exception as e:
         print(f"❌ Критична помилка: {e}")

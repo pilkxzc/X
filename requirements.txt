@@ -9,6 +9,10 @@ aiohttp>=3.9.0
 undetected-chromedriver>=3.5.4
 selenium>=4.15.0
 
+# UI залежності
+customtkinter>=5.2.0
+pillow>=10.1.0
+
 # Для обробки капчі (опціонально - розкоментуйте якщо потрібно)
 # 2captcha-python>=1.1.3
 # anticaptchaofficial>=1.0.46

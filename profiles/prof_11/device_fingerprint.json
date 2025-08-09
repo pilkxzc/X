@@ -1,0 +1,98 @@
+{
+  "device_id": "369c9df2-c08b-4bf6-bd68-69fec657e418",
+  "created_at": "2025-08-09T17:42:38.811644+00:00",
+  "hardware": {
+    "cpu_cores": 6,
+    "memory_gb": 64,
+    "gpu_vendor": "Intel",
+    "gpu_model": "HD Graphics 520",
+    "platform": "Linux x86_64",
+    "hardware_concurrency": 6,
+    "device_memory": 64,
+    "max_touch_points": 10
+  },
+  "browser": {
+    "screen_width": 1440,
+    "screen_height": 864,
+    "available_width": 1440,
+    "available_height": 804,
+    "color_depth": 32,
+    "pixel_depth": 32,
+    "device_pixel_ratio": 1.5,
+    "inner_width": 1379,
+    "inner_height": 729,
+    "outer_width": 1440,
+    "outer_height": 864
+  },
+  "canvas": {
+    "hash": "5d9a58478186bbfa1dd6cd09a1b36297",
+    "text_rendering_data": "ZmMzYTQ3NmMtMjVkZi00MDA2LWI0MzgtYmQ5YWUxMWUyNDdh",
+    "geometry_data": "ec9fcec9485fbf08"
+  },
+  "webgl": {
+    "vendor": "Apple Inc.",
+    "renderer": "ANGLE (NVIDIA GeForce RTX 3080 Direct3D11 vs_5_0 ps_5_0)",
+    "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+    "shading_language_version": "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)",
+    "extensions": [
+      "OES_texture_float",
+      "EXT_texture_filter_anisotropic",
+      "OES_texture_half_float",
+      "WEBKIT_WEBGL_compressed_texture_s3tc"
+    ]
+  },
+  "audio": {
+    "hash": "de47ea4c360af9cd167ae1350434d48b",
+    "sample_rate": 44100,
+    "buffer_size": 512
+  },
+  "timezone": {
+    "timezone": "America/New_York",
+    "timezone_offset": -420,
+    "dst_offset": 0
+  },
+  "language": {
+    "language": "it-IT",
+    "languages": [
+      "it-IT",
+      "it"
+    ],
+    "accept_language": "it-IT,q=0.9,en;q=0.8"
+  },
+  "network": {
+    "connection_type": "4g",
+    "downlink": 55.47,
+    "effective_type": "3g",
+    "rtt": 184
+  },
+  "permissions": {
+    "notifications": "granted",
+    "geolocation": "denied",
+    "camera": "denied",
+    "microphone": "denied"
+  },
+  "plugins": [
+    "Chrome PDF Viewer",
+    "WebKit built-in PDF",
+    "ClearKey CDM",
+    "Widevine Content Decryption Module",
+    "Chrome PDF Plugin"
+  ],
+  "fonts": [
+    "Cantarell",
+    "Helvetica",
+    "Lucida Console",
+    "Roboto",
+    "Verdana",
+    "Noto Sans",
+    "Comic Sans MS",
+    "Garamond",
+    "Bookman",
+    "Arial",
+    "Palatino",
+    "San Francisco",
+    "Trebuchet MS",
+    "Courier New",
+    "DejaVu Sans"
+  ]
+}

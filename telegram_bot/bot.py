@@ -135,6 +135,7 @@ async def cmd_start(message: types.Message):
             
             # === СИСТЕМНІ ДІЇ ===
             [KeyboardButton(text="📊 Stats"), KeyboardButton(text="🔄 Створити профілі")],
+            [KeyboardButton(text="👁️ Показати браузер"), KeyboardButton(text="🙈 Приховати браузер")],
             
             # === ПРОКСІ ТА АВТОРИЗАЦІЯ ===
             [KeyboardButton(text="🌐 Призначити проксі"), KeyboardButton(text="🔐 Перевірити авторизацію")],

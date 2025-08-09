@@ -4,6 +4,14 @@ import os
 import logging
 import re
 import random
+import asyncio
+import time
+
+# Імпорти нових модулів
+from .anti_detection import AntiDetectionManager, RateLimiter, SessionManager
+from .captcha_handler import CaptchaHandler, create_captcha_config_from_global_config
+from .retry_manager import RetryManager, STANDARD_RETRY, with_retry
+from .proxy_manager import get_proxy_manager
 
 class TwitterAPI:
     def __init__(self, profile_path):
@@ -12,6 +20,23 @@ class TwitterAPI:
         self.config = self._load_config()
         self.session = self._load_session()
         self.global_config = self._load_global_config()
+        
+        # Ініціалізуємо нові менеджери
+        self.anti_detection = AntiDetectionManager()
+        self.rate_limiter = RateLimiter()
+        self.session_manager = SessionManager()
+        self.retry_manager = RetryManager(STANDARD_RETRY)
+        
+        # Ініціалізуємо captcha handler
+        captcha_config = create_captcha_config_from_global_config(self.global_config)
+        self.captcha_handler = CaptchaHandler(captcha_config)
+        
+        # Ініціалізуємо proxy manager
+        self.proxy_manager = get_proxy_manager()
+        
+        # Унікальний ID профілю для rate limiting
+        self.profile_id = os.path.basename(self.profile_path)
+        
         self._assign_proxy_if_needed()
         
     def _load_config(self):
@@ -81,6 +106,14 @@ class TwitterAPI:
             
     async def init_browser(self):
         self.playwright = await async_playwright().start()
+        
+        # Отримуємо проксі для цього профілю (можливо новий)
+        if self.proxy_manager:
+            proxy_url = await self.proxy_manager.get_proxy_for_profile(self.profile_id)
+            if proxy_url:
+                self.config["proxy"] = proxy_url
+                self.logger.info(f"Using proxy for profile: {proxy_url}")
+        
         proxy_config = self._parse_proxy(self.config.get("proxy"))
         headless = self.global_config.get("headless", True)
         self.logger.info(f"Launching browser with headless={headless}")
@@ -91,20 +124,26 @@ class TwitterAPI:
             os.makedirs(user_data_dir)
             self.logger.info(f"Created browser data directory: {user_data_dir}")
 
-        # Minimal browser arguments - only essential ones
-        browser_args = [
-            "--disable-blink-features=AutomationControlled",
-            "--disable-dev-shm-usage"
-        ]
-
-        # Use a more common user agent
-        default_user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36"
+        # Використовуємо розширені анти-детекція аргументи
+        browser_args = self.anti_detection.get_advanced_browser_args()
+        
+        # Рандомний реалістичний user agent
+        user_agents = self.anti_detection.get_realistic_user_agents()
+        selected_user_agent = self.config.get("user_agent") or random.choice(user_agents)
+        
+        # Рандомний розмір viewport
+        viewport_sizes = self.anti_detection.get_viewport_sizes()
+        selected_viewport = random.choice(viewport_sizes)
         
         launch_args = {
             "headless": headless,
             "args": browser_args,
-            "user_agent": self.config.get("user_agent", default_user_agent),
+            "user_agent": selected_user_agent,
+            "viewport": selected_viewport,
+            "locale": "en-US",
+            "timezone_id": "America/New_York",
         }
+        
         if proxy_config:
             launch_args["proxy"] = proxy_config
 
@@ -115,30 +154,44 @@ class TwitterAPI:
         self.page = self.context.pages[0] if self.context.pages else await self.context.new_page()
         self.browser = self.context.browser  # для сумісності з рештою коду
 
-        await self.page.set_viewport_size({"width": 1280, "height": 720})
+        # Встановлюємо viewport з невеликою варіацією
+        viewport_width = selected_viewport["width"] + random.randint(-50, 50)
+        viewport_height = selected_viewport["height"] + random.randint(-50, 50)
+        await self.page.set_viewport_size({"width": viewport_width, "height": viewport_height})
         
-        # Set minimal headers
-        await self.page.set_extra_http_headers({
-            'User-Agent': self.config.get("user_agent", default_user_agent),
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.9',
-            'Accept-Encoding': 'gzip, deflate, br',
-            'Connection': 'keep-alive'
-        })
+        # Встановлюємо реалістичні заголовки
+        realistic_headers = self.anti_detection.get_random_headers()
+        realistic_headers['User-Agent'] = selected_user_agent
+        await self.page.set_extra_http_headers(realistic_headers)
         
-        # No additional scripts - let browser behave naturally
+        # Налаштовуємо розширену анти-детекцію
+        await self.anti_detection.setup_browser_stealth(self.page)
         
-        # Автоматично перевіряємо авторизацію після ініціалізації
+        # Спробуємо відновити сесію або перейти на Twitter
         try:
-            await self.page.goto("https://twitter.com", wait_until="domcontentloaded")
-            await self.page.wait_for_timeout(500)
+            # Спочатку спробуємо відновити розширену сесію
+            session_restored = await self.session_manager.restore_enhanced_session(self.page, self.profile_path)
+            
+            if not session_restored:
+                # Якщо не вдалося відновити, переходимо на Twitter
+                await self.page.goto("https://twitter.com", wait_until="domcontentloaded")
+                await self.page.wait_for_timeout(1000)
+            
+            # Симулюємо людську поведінку
+            await self.anti_detection.simulate_human_behavior(self.page)
             
             if await self.check_auth_status():
                 self.logger.info("Користувач авторизований")
             else:
                 self.logger.warning("Користувач не авторизований - потрібна ручна авторизація")
+                
         except Exception as e:
-            self.logger.error(f"Помилка перевірки авторизації: {e}")
+            self.logger.error(f"Помилка ініціалізації: {e}")
+            # Fallback до простої навігації
+            try:
+                await self.page.goto("https://twitter.com", wait_until="domcontentloaded")
+            except Exception as fallback_error:
+                self.logger.error(f"Fallback navigation failed: {fallback_error}")
         
     async def _navigate_to_url(self, url, description="page"):
         """Enhanced navigation method to handle CORS and anti-bot issues"""
@@ -218,29 +271,62 @@ class TwitterAPI:
             self.logger.error(f"Error during browser/playwright close: {e}")
         
     async def save_session(self):
-        """Save current session state"""
+        """Save enhanced session state"""
         if hasattr(self, 'context'):
             try:
-                storage = await self.context.storage_state()
-                session_data = {
-                    "cookies": storage["cookies"],
-                    "origins": storage["origins"],
-                    "timestamp": "2024-01-01T00:00:00Z"
-                }
+                # Використовуємо розширений session manager
+                success = await self.session_manager.save_enhanced_session(self.page, self.profile_path)
                 
-                with open(os.path.join(self.profile_path, "session.json"), "w") as f:
-                    json.dump(session_data, f, indent=2)
-                self.logger.info("Session saved")
-                
-                # Також зберігаємо дані браузера в окремій папці
-                # (це відбувається автоматично через user_data_dir)
-                self.logger.info("Browser data saved to profile directory")
-                
+                if success:
+                    self.logger.info("Enhanced session saved successfully")
+                    return True
+                else:
+                    # Fallback до старого методу
+                    return await self._save_session_fallback()
+                    
             except Exception as e:
-                self.logger.error(f"Error saving session: {e}")
+                self.logger.error(f"Error saving enhanced session: {e}")
+                return await self._save_session_fallback()
+    
+    async def _save_session_fallback(self):
+        """Fallback method for saving session"""
+        try:
+            storage = await self.context.storage_state()
+            session_data = {
+                "cookies": storage["cookies"],
+                "origins": storage["origins"],
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ")
+            }
+            
+            with open(os.path.join(self.profile_path, "session.json"), "w") as f:
+                json.dump(session_data, f, indent=2)
+            self.logger.info("Fallback session saved")
+            
+            # Також зберігаємо дані браузера в окремій папці
+            self.logger.info("Browser data saved to profile directory")
+            return True
+            
+        except Exception as e:
+            self.logger.error(f"Error in fallback session save: {e}")
+            return False
         
     async def like_tweet(self, tweet_url):
+        """Like a tweet with enhanced error handling and rate limiting"""
+        return await self.retry_manager.execute_with_retry(
+            self._like_tweet_impl,
+            tweet_url,
+            operation_id=f"like_{self.profile_id}_{hash(tweet_url)}",
+            page=self.page
+        )
+    
+    async def _like_tweet_impl(self, tweet_url):
         try:
+            # Перевіряємо rate limiting
+            wait_time = self.rate_limiter.should_wait('like', self.profile_id)
+            if wait_time > 0:
+                self.logger.info(f"Rate limiting: waiting {wait_time:.1f}s before like")
+                await asyncio.sleep(wait_time)
+            
             self.logger.info(f"Liking tweet: {tweet_url}")
             
             # Валідуємо URL
@@ -323,21 +409,54 @@ class TwitterAPI:
                 # Якщо лайк не стоїть — пробуємо поставити
                 await like_button.click()
                 await self.page.wait_for_timeout(700)
+                
+                # Перевіряємо чи з'явилася капча після кліку
+                captcha_handled = await self.captcha_handler.handle_captcha(self.page)
+                if not captcha_handled:
+                    self.logger.warning("Captcha detected but not handled successfully")
+                    # Не повертаємо False одразу, можливо капча не критична
+                
+                # Симулюємо людську поведінку після дії
+                await self.anti_detection.simulate_human_behavior(self.page)
+                
                 # Перевіряємо ще раз після кліку
                 try:
                     aria_label = await like_button.get_attribute("aria-label")
                     btn_text = (await like_button.text_content() or "").lower()
                     if (aria_label and "unlike" in aria_label.lower()) or ("unlike" in btn_text):
                         self.logger.info(f"Tweet liked successfully on attempt {attempt}")
+                        # Записуємо успішну дію для rate limiting
+                        self.rate_limiter.record_action('like', self.profile_id)
                         return True
                 except Exception as e:
                     self.logger.warning(f"Could not check like status after click: {e}")
                 self.logger.info(f"Like not set, attempt {attempt} failed. Retrying...")
+                await asyncio.sleep(random.uniform(1, 3))  # Пауза перед повтором
+                
             self.logger.error("Failed to like tweet after multiple attempts")
             return False
+            
         except Exception as e:
             self.logger.error(f"Like failed: {str(e)}")
-            return False
+            
+            # Перевіряємо чи це помилка через капчу
+            page_content = await self.page.content() if hasattr(self, 'page') else ""
+            if any(word in page_content.lower() for word in ['captcha', 'verification', 'security check']):
+                self.logger.warning("Like failed possibly due to captcha")
+            
+            # Перевіряємо чи це помилка проксі
+            error_str = str(e).lower()
+            proxy_error_indicators = [
+                'proxy', 'connection', 'timeout', 'network', 'dns',
+                'net::err', 'connection refused', 'connection reset'
+            ]
+            
+            if any(indicator in error_str for indicator in proxy_error_indicators):
+                self.logger.warning("Like failed possibly due to proxy issues")
+                if self.proxy_manager:
+                    self.proxy_manager.mark_proxy_failed(self.profile_id, str(e))
+            
+            raise  # Піднімаємо виняток для retry manager
             
     async def follow_user(self, profile_url):
         try:

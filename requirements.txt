@@ -1,26 +1,14 @@
 # Основні залежності
 aiogram==3.3.0
 playwright==1.40.0
-asyncio
 psutil
 
 # Нові залежності для покращеної функціональності
 requests>=2.31.0
 aiohttp>=3.9.0
-dataclasses; python_version<'3.7'
 
-# Для обробки капчі (опціонально)
+# Для обробки капчі (опціонально - розкоментуйте якщо потрібно)
 # 2captcha-python>=1.1.3
 # anticaptchaofficial>=1.0.46
 
-# Для логування та моніторингу
-logging
-
-# Системні залежності
-json
-os
-re
-random
-time
-base64
-typing
+# Примітка: json, os, re, random, time, base64, typing, logging, asyncio - це вбудовані модулі Python

@@ -1413,6 +1413,12 @@ class ProfileDialog:
         ctk.CTkCheckBox(self.dialog, text="Автоматична авторизація", 
                        variable=self.auto_auth_var).pack(anchor="w", padx=20, pady=5)
         
+        # Чекбокс для автоматичного призначення проксі (тільки при створенні)
+        if not self.is_editing:
+            self.auto_proxy_var = ctk.BooleanVar(value=True)
+            ctk.CTkCheckBox(self.dialog, text="🌐 Автоматично призначити проксі", 
+                           variable=self.auto_proxy_var).pack(anchor="w", padx=20, pady=5)
+        
         # Завантажуємо дані профілю якщо редагуємо
         if self.is_editing:
             self.load_profile_data()
@@ -1473,6 +1479,13 @@ class ProfileDialog:
             "enabled": self.enabled_var.get(),
             "generate_fingerprint": True
         }
+        
+        # Перевіряємо чи потрібно автоматично призначити проксі
+        if not self.is_editing and hasattr(self, 'auto_proxy_var'):
+            auto_assign_proxy = self.auto_proxy_var.get()
+            # Якщо не введено проксі вручну і увімкнено автопризначення
+            if not profile_data["proxy"] and auto_assign_proxy:
+                profile_data["auto_assign_proxy"] = True
         
         success = False
         

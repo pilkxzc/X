@@ -6,6 +6,7 @@
 import asyncio
 import json
 import os
+import random
 import threading
 import time
 from datetime import datetime
@@ -106,7 +107,7 @@ class UIBackendBridge:
                 with open(config_path, 'r', encoding='utf-8') as f:
                     config = json.load(f)
                     info.update({
-                        "enabled": config.get("enabled", False),
+                        "enabled": config.get("active", False),  # Telegram bot використовує "active"
                         "authorized": config.get("authorized", False),
                         "proxy": config.get("proxy"),
                         "user_agent": config.get("user_agent"),
@@ -153,7 +154,7 @@ class UIBackendBridge:
             
             # Створюємо конфігурацію профілю
             config = {
-                "enabled": profile_data.get("enabled", True),
+                "active": profile_data.get("enabled", True),  # Telegram bot використовує "active"
                 "username": profile_data.get("username", ""),
                 "password": profile_data.get("password", ""),
                 "proxy": profile_data.get("proxy"),
@@ -161,7 +162,8 @@ class UIBackendBridge:
                 "created_at": datetime.now().isoformat(),
                 "user_agent": "",
                 "screen_resolution": "1920x1080",
-                "fingerprint": {}
+                "fingerprint": {},
+                "randomizer_enabled": True
             }
             
             config_path = os.path.join(profile_path, "config.json")
@@ -176,6 +178,14 @@ class UIBackendBridge:
             # Генеруємо fingerprint
             if profile_data.get("generate_fingerprint", True):
                 self._generate_profile_fingerprint(profile_name)
+            
+            # Автоматично призначаємо проксі якщо запитано та не було вказано
+            if not profile_data.get("proxy") and profile_data.get("auto_assign_proxy", False):
+                assigned_proxy = self._auto_assign_proxy_to_profile(profile_name)
+                if assigned_proxy:
+                    self.logger.info(f"Auto-assigned proxy {assigned_proxy} to profile {profile_name}")
+                else:
+                    self.logger.warning(f"Could not auto-assign proxy to profile {profile_name}")
             
             self.logger.info(f"Created profile: {profile_name}")
             return True
@@ -201,7 +211,9 @@ class UIBackendBridge:
             with open(config_path, 'r', encoding='utf-8') as f:
                 config = json.load(f)
             
-            # Оновлюємо
+            # Оновлюємо (конвертуємо enabled в active для сумісності)
+            if "enabled" in updates:
+                updates["active"] = updates.pop("enabled")
             config.update(updates)
             config["updated_at"] = datetime.now().isoformat()
             
@@ -501,6 +513,56 @@ class UIBackendBridge:
             
         except Exception as e:
             self.logger.error(f"Error parsing proxy string {proxy_string}: {e}")
+            return None
+    
+    def _auto_assign_proxy_to_profile(self, profile_name: str) -> Optional[str]:
+        """Автоматично призначає доступний проксі до одного профілю"""
+        try:
+            # Отримуємо доступні проксі з файлу
+            proxies_file = "proxies.txt"
+            if not os.path.exists(proxies_file):
+                self.logger.warning("Proxies file not found")
+                return None
+            
+            with open(proxies_file, 'r', encoding='utf-8') as f:
+                proxy_lines = [line.strip() for line in f if line.strip()]
+            
+            if not proxy_lines:
+                self.logger.warning("No proxies available in file")
+                return None
+            
+            # Отримуємо вже використані проксі
+            used_proxies = set()
+            try:
+                existing_profiles = get_profiles()
+                for profile in existing_profiles:
+                    if isinstance(profile, dict):
+                        proxy = profile.get('proxy')
+                        if proxy:
+                            used_proxies.add(proxy)
+            except Exception as e:
+                self.logger.warning(f"Could not check used proxies: {e}")
+            
+            # Шукаємо вільний проксі
+            available_proxies = [p for p in proxy_lines if p not in used_proxies]
+            
+            if available_proxies:
+                # Вибираємо випадковий доступний проксі
+                selected_proxy = random.choice(available_proxies)
+                
+                # Призначаємо проксі профілю
+                if self.update_profile(profile_name, {"proxy": selected_proxy}):
+                    return selected_proxy
+            else:
+                # Якщо всі проксі зайняті, використовуємо будь-який
+                selected_proxy = random.choice(proxy_lines)
+                if self.update_profile(profile_name, {"proxy": selected_proxy}):
+                    return selected_proxy
+            
+            return None
+            
+        except Exception as e:
+            self.logger.error(f"Error auto-assigning proxy to {profile_name}: {e}")
             return None
     
     def assign_proxies_to_profiles(self) -> bool:

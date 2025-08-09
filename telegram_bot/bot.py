@@ -122,6 +122,11 @@ async def cmd_start(message: types.Message):
     if not is_admin(message.from_user.id):
         return await message.reply("Access denied.")
     
+    # Отримуємо поточний стан браузера для динамічних кнопок
+    browser_visible = get_browser_visibility_status()
+    show_btn = "👁️ Показати браузер" if not browser_visible else "👁️ Браузер видимий"
+    hide_btn = "🙈 Приховати браузер" if browser_visible else "🙈 Браузер прихований"
+    
     keyboard = ReplyKeyboardMarkup(
         keyboard=[
             # === УПРАВЛІННЯ ТАСКАМИ ===
@@ -135,7 +140,7 @@ async def cmd_start(message: types.Message):
             
             # === СИСТЕМНІ ДІЇ ===
             [KeyboardButton(text="📊 Stats"), KeyboardButton(text="🔄 Створити профілі")],
-            [KeyboardButton(text="👁️ Показати браузер"), KeyboardButton(text="🙈 Приховати браузер")],
+            [KeyboardButton(text=show_btn), KeyboardButton(text=hide_btn)],
             
             # === ПРОКСІ ТА АВТОРИЗАЦІЯ ===
             [KeyboardButton(text="🌐 Призначити проксі"), KeyboardButton(text="🔐 Перевірити авторизацію")],
@@ -150,7 +155,13 @@ async def cmd_start(message: types.Message):
         resize_keyboard=True
     )
     
-    await message.reply("Welcome to Twitter Farm Manager!", reply_markup=keyboard)
+    # Додаємо інформацію про поточний стан браузера до привітання
+    browser_status = "👁️ ВИДИМИЙ" if browser_visible else "🙈 HEADLESS"
+    welcome_msg = f"🤖 **Welcome to Twitter Farm Manager!**\n\n"
+    welcome_msg += f"🖥️ Браузер: {browser_status}\n"
+    welcome_msg += f"📱 Використовуйте кнопки нижче для управління системою"
+    
+    await message.reply(welcome_msg, reply_markup=keyboard, parse_mode="Markdown")
 
 @dp.message(F.text.contains("Tasks"))
 async def cmd_tasks(message: types.Message):
@@ -642,9 +653,26 @@ async def cmd_stats(message: types.Message):
     response += f"  Failed: {stats['failed']}\n\n"
     response += f"👥 Profiles:\n"
     response += f"  Total: {len(profiles)}\n"
-    response += f"  Active: {len([p for p in profiles if p['active']])}\n"
+    response += f"  Active: {len([p for p in profiles if p['active']])}\n\n"
     
-    await message.reply(response)
+    # Додаємо інформацію про стан браузера
+    browser_visible = get_browser_visibility_status()
+    browser_emoji = "👁️" if browser_visible else "🙈"
+    browser_mode = "ВИДИМИЙ" if browser_visible else "HEADLESS"
+    response += f"🖥️ Browser Mode:\n"
+    response += f"  {browser_emoji} Current: {browser_mode}\n"
+    
+    # Додаємо inline кнопки для швидкого перемикання
+    keyboard = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(
+                text="👁️ Показати браузер" if not browser_visible else "🙈 Приховати браузер",
+                callback_data="toggle_browser_visibility"
+            )
+        ]
+    ])
+    
+    await message.reply(response, reply_markup=keyboard)
 
 @dp.message(Command("open_browsers"))
 async def cmd_open_browsers(message: types.Message):
@@ -1252,3 +1280,174 @@ async def menu_randomizer_stats(message: types.Message):
     else:
         response += "⚠️ Жоден профіль не увімкнено для рандомізатора"
     await message.reply(response)
+
+# === УПРАВЛІННЯ ВИДИМІСТЮ БРАУЗЕРА ===
+
+def get_browser_visibility_status():
+    """Отримує поточний стан видимості браузера"""
+    try:
+        with open("config.json", "r", encoding="utf-8") as f:
+            config = json.load(f)
+        return not config.get("headless", True)  # Якщо headless=False, то браузер видимий
+    except Exception:
+        return False
+
+def set_browser_visibility(visible: bool):
+    """Встановлює видимість браузера"""
+    try:
+        with open("config.json", "r", encoding="utf-8") as f:
+            config = json.load(f)
+        
+        config["headless"] = not visible  # visible=True означає headless=False
+        
+        with open("config.json", "w", encoding="utf-8") as f:
+            json.dump(config, f, indent=2, ensure_ascii=False)
+        
+        return True
+    except Exception as e:
+        logging.getLogger('BrowserVisibility').error(f"Error setting browser visibility: {e}")
+        return False
+
+@dp.message(F.text.contains("👁️ Показати браузер") | F.text.contains("👁️ Браузер"))
+async def cmd_show_browser(message: types.Message):
+    if not is_admin(message.from_user.id):
+        return await message.reply("Access denied.")
+    
+    try:
+        current_status = get_browser_visibility_status()
+        
+        if current_status:
+            await message.reply("ℹ️ Браузер вже видимий!\n\n"
+                               "👁️ Поточний режим: ВИДИМИЙ\n"
+                               "💡 Всі нові сесії браузера будуть відкриватися з графічним інтерфейсом")
+        else:
+            success = set_browser_visibility(True)
+            
+            if success:
+                await message.reply("✅ Браузер увімкнено!\n\n"
+                                   "👁️ Новий режим: ВИДИМИЙ\n"
+                                   "🔄 Зміни застосуються для нових сесій браузера\n"
+                                   "💡 Тепер ви зможете бачити що відбувається в браузері")
+            else:
+                await message.reply("❌ Помилка при зміні налаштувань браузера!")
+                
+    except Exception as e:
+        await message.reply(f"❌ Помилка: {str(e)}")
+
+@dp.message(F.text.contains("🙈 Приховати браузер") | F.text.contains("🙈 Браузер"))
+async def cmd_hide_browser(message: types.Message):
+    if not is_admin(message.from_user.id):
+        return await message.reply("Access denied.")
+    
+    try:
+        current_status = get_browser_visibility_status()
+        
+        if not current_status:
+            await message.reply("ℹ️ Браузер вже прихований!\n\n"
+                               "🙈 Поточний режим: HEADLESS\n"
+                               "💡 Всі сесії браузера працюють у фоновому режимі")
+        else:
+            success = set_browser_visibility(False)
+            
+            if success:
+                await message.reply("✅ Браузер приховано!\n\n"
+                                   "🙈 Новий режим: HEADLESS\n"
+                                   "🔄 Зміни застосуються для нових сесій браузера\n"
+                                   "⚡ Тепер браузер працюватиме швидше у фоновому режимі")
+            else:
+                await message.reply("❌ Помилка при зміні налаштувань браузера!")
+                
+    except Exception as e:
+        await message.reply(f"❌ Помилка: {str(e)}")
+
+@dp.message(F.text.contains("браузер"))
+async def cmd_browser_status(message: types.Message):
+    """Показує поточний стан браузера при згадці слова 'браузер'"""
+    if not is_admin(message.from_user.id):
+        return
+    
+    # Тільки якщо повідомлення містить питання про стан
+    if any(word in message.text.lower() for word in ["статус", "стан", "режим", "як", "що"]):
+        try:
+            current_status = get_browser_visibility_status()
+            
+            status_emoji = "👁️" if current_status else "🙈"
+            status_text = "ВИДИМИЙ" if current_status else "HEADLESS"
+            
+            response = f"🖥️ **Стан браузера:**\n\n"
+            response += f"{status_emoji} Режим: **{status_text}**\n"
+            
+            if current_status:
+                response += "✨ Браузер відкривається з графічним інтерфейсом\n"
+                response += "👀 Ви можете спостерігати за всіма діями\n"
+                response += "🐛 Зручно для налагодження\n"
+                response += "⚠️ Може працювати повільніше"
+            else:
+                response += "⚡ Браузер працює у фоновому режимі\n"
+                response += "🚀 Максимальна швидкість роботи\n"
+                response += "💻 Мінімальне споживання ресурсів\n"
+                response += "🔒 Рекомендовано для продакшн"
+            
+            response += f"\n💡 Для зміни використовуйте кнопки:\n"
+            response += f"👁️ Показати браузер / 🙈 Приховати браузер"
+            
+            await message.reply(response, parse_mode="Markdown")
+            
+        except Exception as e:
+            await message.reply(f"❌ Помилка отримання статусу: {str(e)}")
+
+@dp.callback_query(F.data == "toggle_browser_visibility")
+async def toggle_browser_visibility_callback(callback: types.CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        return await callback.answer("Access denied.")
+    
+    try:
+        current_status = get_browser_visibility_status()
+        new_status = not current_status  # Перемикаємо
+        
+        success = set_browser_visibility(new_status)
+        
+        if success:
+            new_emoji = "👁️" if new_status else "🙈"
+            new_mode = "ВИДИМИЙ" if new_status else "HEADLESS"
+            
+            await callback.answer(
+                f"{new_emoji} Браузер тепер: {new_mode}!\n"
+                f"Зміни застосуються для нових сесій.",
+                show_alert=True
+            )
+            
+            # Оновлюємо повідомлення з новою статистикою
+            from .utils import get_task_stats
+            stats = get_task_stats()
+            profiles = get_profiles()
+            
+            response = "📊 Statistics:\n\n"
+            response += f"📋 Tasks:\n"
+            response += f"  Total: {stats['total']}\n"
+            response += f"  Pending: {stats['pending']}\n"
+            response += f"  Completed: {stats['completed']}\n"
+            response += f"  Failed: {stats['failed']}\n\n"
+            response += f"👥 Profiles:\n"
+            response += f"  Total: {len(profiles)}\n"
+            response += f"  Active: {len([p for p in profiles if p['active']])}\n\n"
+            response += f"🖥️ Browser Mode:\n"
+            response += f"  {new_emoji} Current: {new_mode}\n"
+            
+            # Оновлюємо кнопку
+            keyboard = InlineKeyboardMarkup(inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="👁️ Показати браузер" if not new_status else "🙈 Приховати браузер",
+                        callback_data="toggle_browser_visibility"
+                    )
+                ]
+            ])
+            
+            await callback.message.edit_text(response, reply_markup=keyboard)
+            
+        else:
+            await callback.answer("❌ Помилка при зміні налаштувань!", show_alert=True)
+            
+    except Exception as e:
+        await callback.answer(f"❌ Помилка: {str(e)}", show_alert=True)

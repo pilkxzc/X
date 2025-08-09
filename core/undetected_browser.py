@@ -140,12 +140,7 @@ class UndetectedBrowserManager:
         if proxy_config:
             self._configure_proxy(options, proxy_config)
             
-            # Якщо проксі з авторизацією, створюємо extension
-            if self.proxy_auth:
-                proxy_extension_path = self._create_proxy_auth_extension()
-                if proxy_extension_path:
-                    options.add_extension(proxy_extension_path)
-                    self.logger.info(f"Added proxy auth extension: {proxy_extension_path}")
+            # Проксі вже налаштовано в _configure_proxy - нічого більше не потрібно
         
         return options
     
@@ -162,14 +157,30 @@ class UndetectedBrowserManager:
                 port = proxy_parts[1].strip()
                 
                 if len(proxy_parts) >= 4:
-                    # Проксі з авторизацією - extension буде все робити
+                    # Проксі з авторизацією - використовуємо Selenium Proxy
                     username = proxy_parts[2].strip()
                     password = proxy_parts[3].strip()
                     
-                    # Записуємо дані для extension
-                    self.proxy_auth = {"username": username, "password": password, "host": host, "port": port}
+                    # Спочатку спробуємо простий спосіб через --proxy-server
+                    proxy_url = f"http://{username}:{password}@{host}:{port}"
+                    options.add_argument(f"--proxy-server={proxy_url}")
                     
-                    self.logger.info(f"Will configure authenticated proxy via extension: {host}:{port}")
+                    # Зберігаємо дані для додаткового налаштування через Selenium
+                    self.proxy_auth = {
+                        "username": username, 
+                        "password": password, 
+                        "host": host, 
+                        "port": port,
+                        "proxy_url": proxy_url
+                    }
+                    
+                    self.logger.info(f"Configured authenticated proxy: {host}:{port} with user {username}")
+                    
+                    # Додаткові опції для стабільності проксі
+                    options.add_argument("--proxy-bypass-list=<-loopback>")
+                    options.add_argument("--disable-extensions-http-throttling")
+                    options.add_argument("--disable-background-timer-throttling")
+                    options.add_argument("--disable-renderer-backgrounding")
                 else:
                     # Проксі без авторизації - використовуємо стандартний спосіб
                     options.add_argument(f"--proxy-server=http://{host}:{port}")
@@ -194,8 +205,23 @@ class UndetectedBrowserManager:
             username = self.proxy_auth["username"]
             password = self.proxy_auth["password"]
             
-            # Створюємо тимчасову папку для extension
-            extension_dir = tempfile.mkdtemp(prefix="proxy_auth_")
+            # Створюємо тимчасову папку для extension використовуючи системний tempfile
+            try:
+                # Спробуємо створити в системному temp
+                extension_dir = tempfile.mkdtemp(prefix=f"proxy_auth_{self.profile_name}_")
+                self.logger.info(f"Created extension dir in system temp: {extension_dir}")
+            except PermissionError:
+                # Якщо не вдається, використовуємо AppData
+                try:
+                    appdata_temp = os.path.join(os.environ.get('APPDATA', os.path.expanduser("~")), "TempExtensions")
+                    os.makedirs(appdata_temp, exist_ok=True)
+                    extension_name = f"proxy_auth_{self.profile_name}_{int(time.time() * 1000)}"
+                    extension_dir = os.path.join(appdata_temp, extension_name)
+                    os.makedirs(extension_dir, exist_ok=True)
+                    self.logger.info(f"Created extension dir in AppData: {extension_dir}")
+                except Exception as e:
+                    self.logger.error(f"Cannot create extension directory anywhere: {e}")
+                    return None
             
             # manifest.json
             manifest = {
@@ -305,9 +331,9 @@ class UndetectedBrowserManager:
             # Застосовуємо рандомні кукі та стан
             self._apply_random_cookies_and_state()
             
-            # Перевіряємо чи працює проксі
+            # Налаштовуємо додаткову авторизацію проксі якщо потрібно
             if self.proxy_auth:
-                self.logger.info(f"Proxy authentication handled by extension for {self.profile_name}")
+                self._setup_proxy_authentication()
             
             self.logger.info(f"Created undetected browser for {self.profile_name}")
             return self.driver
@@ -379,7 +405,41 @@ class UndetectedBrowserManager:
         except Exception as e:
             self.logger.warning(f"Error applying random cookies and state: {e}")
     
-
+    def _setup_proxy_authentication(self):
+        """Налаштовує авторизацію проксі через веб-драйвер"""
+        try:
+            # Додаємо обробник авторизації проксі
+            proxy_script = f"""
+            // Налаштовуємо автоматичну авторизацію для проксі
+            chrome.webRequest.onAuthRequired.addListener(
+                function(details) {{
+                    return {{
+                        authCredentials: {{
+                            username: '{self.proxy_auth["username"]}',
+                            password: '{self.proxy_auth["password"]}'
+                        }}
+                    }};
+                }},
+                {{urls: ["<all_urls>"]}},
+                ["blocking"]
+            );
+            
+            // Додаткові налаштування для проксі
+            console.log('Proxy authentication configured for {self.proxy_auth["host"]}:{self.proxy_auth["port"]}');
+            """
+            
+            # Виконуємо скрипт через CDP (Chrome DevTools Protocol)
+            self.driver.execute_cdp_cmd('Runtime.evaluate', {
+                'expression': proxy_script
+            })
+            
+            self.logger.info(f"Setup proxy authentication for {self.proxy_auth['host']}:{self.proxy_auth['port']}")
+            
+        except Exception as e:
+            self.logger.warning(f"Could not setup proxy authentication via CDP: {e}")
+            # Fallback - просто логуємо що проксі налаштовано через URL
+            self.logger.info(f"Using proxy URL authentication: {self.proxy_auth['proxy_url']}")
+    
     def close_browser(self):
         """Закриває браузер та очищує ресурси"""
         try:
@@ -402,10 +462,37 @@ class UndetectedBrowserManager:
                         pass
             self.extension_dirs.clear()
             
+            # Очищуємо старі extension папки у профілі
+            self._cleanup_old_extensions()
+            
             self.logger.info(f"Closed browser for {self.profile_name}")
             
         except Exception as e:
             self.logger.error(f"Error closing browser for {self.profile_name}: {e}")
+    
+    def _cleanup_old_extensions(self):
+        """Очищає старі extension папки"""
+        try:
+            # Очищаємо папки в user temp
+            user_temp = os.path.join(os.path.expanduser("~"), "temp_extensions")
+            if os.path.exists(user_temp):
+                # Видаляємо всі папки для цього профілю
+                for item in os.listdir(user_temp):
+                    if item.startswith(f"proxy_auth_{self.profile_name}_"):
+                        item_path = os.path.join(user_temp, item)
+                        if os.path.isdir(item_path):
+                            shutil.rmtree(item_path, ignore_errors=True)
+            
+            # Також очищаємо старі папки в профілі (якщо є)
+            extensions_dir = os.path.join(self.profile_path, "extensions")
+            if os.path.exists(extensions_dir):
+                for item in os.listdir(extensions_dir):
+                    if item.startswith("proxy_auth_"):
+                        item_path = os.path.join(extensions_dir, item)
+                        if os.path.isdir(item_path):
+                            shutil.rmtree(item_path, ignore_errors=True)
+        except Exception as e:
+            self.logger.warning(f"Error cleaning up old extensions: {e}")
     
     def get_browser_status(self) -> Dict[str, Any]:
         """Повертає статус браузера"""

@@ -12,6 +12,7 @@ from .anti_detection import AntiDetectionManager, RateLimiter, SessionManager
 from .captcha_handler import CaptchaHandler, create_captcha_config_from_global_config
 from .retry_manager import RetryManager, STANDARD_RETRY, with_retry
 from .proxy_manager import get_proxy_manager
+from .undetected_browser import UndetectedBrowserManager
 
 class TwitterAPI:
     def __init__(self, profile_path):
@@ -22,10 +23,11 @@ class TwitterAPI:
         self.global_config = self._load_global_config()
         
         # Ініціалізуємо нові менеджери
-        self.anti_detection = AntiDetectionManager()
+        self.anti_detection = AntiDetectionManager(profile_path)
         self.rate_limiter = RateLimiter()
         self.session_manager = SessionManager()
         self.retry_manager = RetryManager(STANDARD_RETRY)
+        self.undetected_browser = UndetectedBrowserManager(profile_path)
         
         # Ініціалізуємо captcha handler
         captcha_config = create_captcha_config_from_global_config(self.global_config)
@@ -38,6 +40,260 @@ class TwitterAPI:
         self.profile_id = os.path.basename(self.profile_path)
         
         self._assign_proxy_if_needed()
+    
+    async def _setup_chrome_profile(self, user_data_dir, profile_name):
+        """Налаштовує Chrome профіль як новий користувач"""
+        try:
+            # Створюємо папки для Chrome профілю
+            profile_dirs = [
+                "Default",
+                "Default/Extensions", 
+                "Default/Local Storage",
+                "Default/Session Storage",
+                "Default/IndexedDB",
+                "Default/databases",
+                "Default/Local Extension Settings"
+            ]
+            
+            for dir_name in profile_dirs:
+                dir_path = os.path.join(user_data_dir, dir_name)
+                os.makedirs(dir_path, exist_ok=True)
+            
+            # Створюємо файл Local State для Chrome
+            local_state_path = os.path.join(user_data_dir, "Local State")
+            if not os.path.exists(local_state_path):
+                # Витягуємо номер профілю
+                profile_number = profile_name.replace("prof_", "")
+                
+                local_state = {
+                    "profile": {
+                        "info_cache": {
+                            "Default": {
+                                "avatar_icon": "chrome://theme/IDR_PROFILE_AVATAR_0",
+                                "background_apps": False,
+                                "is_using_default_avatar": True,
+                                "is_using_default_name": False,
+                                "name": f"Bot Profile {profile_number}",
+                                "user_name": f"bot_profile_{profile_number}"
+                            }
+                        },
+                        "last_used": "Default",
+                        "last_active_profiles": ["Default"]
+                    },
+                    "browser": {
+                        "enabled_labs_experiments": [],
+                        "last_redirect_origin": ""
+                    }
+                }
+                
+                with open(local_state_path, 'w', encoding='utf-8') as f:
+                    json.dump(local_state, f, indent=2)
+                
+                self.logger.info(f"Created Local State for {profile_name}")
+            
+            # Створюємо файл Preferences для профілю
+            preferences_path = os.path.join(user_data_dir, "Default", "Preferences")
+            if not os.path.exists(preferences_path):
+                # Витягуємо номер профілю
+                profile_number = profile_name.replace("prof_", "")
+                
+                preferences = {
+                    "profile": {
+                        "avatar_index": int(profile_number) % 26,  # Chrome має 26 аватарів
+                        "name": f"Bot Profile {profile_number}",
+                        "user_name": f"bot_profile_{profile_number}",
+                        "is_using_default_avatar": True,
+                        "is_using_default_name": False
+                    },
+                    "browser": {
+                        "show_home_button": True,
+                        "check_default_browser": False
+                    },
+                    "bookmark_bar": {
+                        "show_on_all_tabs": False
+                    },
+                    "distribution": {
+                        "skip_first_run_ui": True,
+                        "import_bookmarks": False,
+                        "import_history": False,
+                        "import_search_engine": False,
+                        "make_chrome_default": False,
+                        "make_chrome_default_for_user": False
+                    },
+                    "first_run_tabs": [],
+                    "session": {
+                        "restore_on_startup": 1,
+                        "startup_urls": ["https://twitter.com"]
+                    },
+                    "privacy_sandbox": {
+                        "first_party_sets_enabled": False
+                    }
+                }
+                
+                with open(preferences_path, 'w', encoding='utf-8') as f:
+                    json.dump(preferences, f, indent=2)
+                
+                self.logger.info(f"Created Preferences for {profile_name}")
+            
+        except Exception as e:
+            self.logger.error(f"Error setting up Chrome profile: {e}")
+    
+    def _get_enhanced_browser_args(self, profile_name):
+        """Отримує розширені аргументи для браузера"""
+        base_args = self.anti_detection.get_advanced_browser_args()
+        
+        # Витягуємо номер профілю
+        profile_number = profile_name.replace("prof_", "")
+        
+        # Додаємо специфічні аргументи для унікальності профілю
+        enhanced_args = base_args + [
+            f"--profile-directory=Default",
+            f"--user-data-dir-name=bot_profile_{profile_number}",
+            "--no-first-run",
+            "--no-default-browser-check", 
+            "--disable-default-apps",
+            "--disable-background-mode",
+            "--disable-background-timer-throttling",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
+            "--disable-features=TranslateUI,BlinkGenPropertyTrees",
+            "--disable-ipc-flooding-protection",
+            "--password-store=basic",
+            "--use-mock-keychain",
+            "--no-service-autorun",
+            "--disable-component-extensions-with-background-pages",
+            "--disable-background-networking",
+            "--disable-sync",
+            "--metrics-recording-only",
+            "--no-report-upload",
+            "--disable-crash-reporter",
+            "--disable-gpu-sandbox",
+            "--disable-software-rasterizer",
+            "--disable-features=VizDisplayCompositor"
+        ]
+        
+        return enhanced_args
+    
+    def _get_or_generate_user_agent(self):
+        """Отримує або генерує User-Agent для профілю"""
+        # Якщо є збережений user agent - використовуємо його
+        if self.config.get("user_agent"):
+            return self.config["user_agent"]
+        
+        # Генеруємо новий
+        user_agents = self.anti_detection.get_realistic_user_agents()
+        selected_user_agent = random.choice(user_agents)
+        
+        # Зберігаємо в конфіг профілю
+        self.config["user_agent"] = selected_user_agent
+        self._save_profile_config()
+        
+        return selected_user_agent
+    
+    def _get_or_generate_viewport(self):
+        """Отримує або генерує розмір viewport для профілю"""
+        # Якщо є збережений viewport - використовуємо його
+        if self.config.get("viewport_width") and self.config.get("viewport_height"):
+            return {
+                "width": self.config["viewport_width"],
+                "height": self.config["viewport_height"]
+            }
+        
+        # Генеруємо новий
+        viewport_sizes = self.anti_detection.get_viewport_sizes()
+        selected_viewport = random.choice(viewport_sizes)
+        
+        # Зберігаємо в конфіг профілю
+        self.config["viewport_width"] = selected_viewport["width"]
+        self.config["viewport_height"] = selected_viewport["height"]
+        self._save_profile_config()
+        
+        return selected_viewport
+    
+    def _save_profile_config(self):
+        """Зберігає конфігурацію профілю"""
+        try:
+            config_path = os.path.join(self.profile_path, "config.json")
+            with open(config_path, 'w', encoding='utf-8') as f:
+                json.dump(self.config, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            self.logger.error(f"Error saving profile config: {e}")
+    
+    async def _set_browser_title(self, profile_name):
+        """Встановлює назву профілю в заголовок браузера"""
+        try:
+            profile_number = profile_name.replace("prof_", "")
+            
+            # Встановлюємо титульну сторінку з інформацією про профіль
+            await self.page.evaluate(f"""
+                document.title = 'Bot Profile {profile_number} - Twitter Automation';
+                
+                // Додаємо CSS для відображення номера профілю
+                const style = document.createElement('style');
+                style.textContent = `
+                    body::before {{
+                        content: 'Profile {profile_number}';
+                        position: fixed;
+                        top: 10px;
+                        right: 10px;
+                        background: #1da1f2;
+                        color: white;
+                        padding: 5px 10px;
+                        border-radius: 5px;
+                        font-family: Arial, sans-serif;
+                        font-size: 12px;
+                        z-index: 10000;
+                        pointer-events: none;
+                        box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+                    }}
+                `;
+                document.head.appendChild(style);
+            """)
+            
+            self.logger.info(f"Set browser title for {profile_name}")
+            
+        except Exception as e:
+            self.logger.error(f"Error setting browser title: {e}")
+    
+    async def check_auth_status_undetected(self) -> bool:
+        """Перевіряє статус авторизації в undetected браузері"""
+        try:
+            current_url = self.undetected_browser.get_current_url()
+            
+            # Перевіряємо URL
+            if "twitter.com/login" in current_url or "twitter.com/i/flow/login" in current_url:
+                return False
+            
+            # Перевіряємо наявність елементів авторизованого користувача
+            from selenium.webdriver.common.by import By
+            from selenium.common.exceptions import TimeoutException, NoSuchElementException
+            
+            try:
+                # Шукаємо елементи що вказують на авторизацію
+                auth_selectors = [
+                    '[data-testid="SideNav_AccountSwitcher_Button"]',
+                    '[data-testid="AppTabBar_Profile_Link"]',
+                    '[aria-label="Account menu"]',
+                    '[data-testid="primaryColumn"]'
+                ]
+                
+                for selector in auth_selectors:
+                    try:
+                        element = self.browser.find_element(By.CSS_SELECTOR, selector)
+                        if element:
+                            return True
+                    except (NoSuchElementException, TimeoutException):
+                        continue
+                
+                return False
+                
+            except Exception as e:
+                self.logger.warning(f"Error checking auth elements: {e}")
+                return False
+            
+        except Exception as e:
+            self.logger.error(f"Error checking auth status: {e}")
+            return False
         
     def _load_config(self):
         with open(os.path.join(self.profile_path, "config.json"), "r") as f:
@@ -104,7 +360,46 @@ class TwitterAPI:
             self.logger.error(f"Error validating URL {url}: {e}")
             return None
             
+    async def init_undetected_browser(self):
+        """Ініціалізує повністю невидимий undetected браузер"""
+        try:
+            headless = self.global_config.get("headless", True)
+            
+            self.logger.info(f"Creating undetected browser for {os.path.basename(self.profile_path)}")
+            
+            # Створюємо undetected браузер
+            self.browser = self.undetected_browser.create_undetected_browser(headless=headless)
+            
+            # Налаштовуємо розмір вікна з fingerprint
+            fingerprint = self.undetected_browser.fingerprint_manager.get_fingerprint()
+            viewport_width = fingerprint['browser']['inner_width']
+            viewport_height = fingerprint['browser']['inner_height']
+            
+            self.browser.set_window_size(viewport_width, viewport_height)
+            
+            # Переходимо на Twitter
+            self.undetected_browser.navigate_to("https://twitter.com")
+            
+            # Чекаємо завантаження
+            try:
+                self.undetected_browser.wait_for_element("body", timeout=10)
+            except:
+                pass  # Ігноруємо якщо елемент не знайшовся
+            
+            self.logger.info("Undetected browser initialized successfully")
+            
+            # Перевіряємо авторизацію
+            if await self.check_auth_status_undetected():
+                self.logger.info("User is authenticated in undetected browser")
+            else:
+                self.logger.info("User needs authentication in undetected browser")
+            
+        except Exception as e:
+            self.logger.error(f"Error initializing undetected browser: {e}")
+            raise
+    
     async def init_browser(self):
+        """Ініціалізує звичайний Playwright браузер (fallback)"""
         self.playwright = await async_playwright().start()
         
         # Отримуємо проксі для цього профілю (можливо новий)
@@ -116,24 +411,29 @@ class TwitterAPI:
         
         proxy_config = self._parse_proxy(self.config.get("proxy"))
         headless = self.global_config.get("headless", True)
-        self.logger.info(f"Launching browser with headless={headless}")
-
+        
+        # Створюємо повний шлях до browser_data
         profile_name = os.path.basename(self.profile_path)
-        user_data_dir = os.path.join(self.profile_path, "browser_data")
-        if not os.path.exists(user_data_dir):
-            os.makedirs(user_data_dir)
-            self.logger.info(f"Created browser data directory: {user_data_dir}")
-
-        # Використовуємо розширені анти-детекція аргументи
-        browser_args = self.anti_detection.get_advanced_browser_args()
+        user_data_dir = os.path.abspath(os.path.join(self.profile_path, "browser_data"))
         
-        # Рандомний реалістичний user agent
-        user_agents = self.anti_detection.get_realistic_user_agents()
-        selected_user_agent = self.config.get("user_agent") or random.choice(user_agents)
+        self.logger.info(f"Profile: {profile_name}")
+        self.logger.info(f"Browser data directory: {user_data_dir}")
+        self.logger.info(f"Launching browser with headless={headless}")
         
-        # Рандомний розмір viewport
-        viewport_sizes = self.anti_detection.get_viewport_sizes()
-        selected_viewport = random.choice(viewport_sizes)
+        # Створюємо папку browser_data якщо не існує
+        os.makedirs(user_data_dir, exist_ok=True)
+        
+        # Створюємо унікальний профіль Chrome
+        await self._setup_chrome_profile(user_data_dir, profile_name)
+        
+        # Отримуємо розширені браузер аргументи
+        browser_args = self._get_enhanced_browser_args(profile_name)
+        
+        # Рандомний реалістичний user agent (зберігаємо в конфігу профілю)
+        selected_user_agent = self._get_or_generate_user_agent()
+        
+        # Рандомний розмір viewport (зберігаємо в конфігу профілю)
+        selected_viewport = self._get_or_generate_viewport()
         
         launch_args = {
             "headless": headless,
@@ -142,11 +442,14 @@ class TwitterAPI:
             "viewport": selected_viewport,
             "locale": "en-US",
             "timezone_id": "America/New_York",
+            "ignore_default_args": ["--enable-automation"],
+            "slow_mo": random.randint(50, 150) if not headless else 0,  # Природна швидкість в видимому режимі
         }
         
         if proxy_config:
             launch_args["proxy"] = proxy_config
 
+        # Запускаємо браузер з persistent context
         self.context = await self.playwright.chromium.launch_persistent_context(
             user_data_dir,
             **launch_args
@@ -166,6 +469,12 @@ class TwitterAPI:
         
         # Налаштовуємо розширену анти-детекцію
         await self.anti_detection.setup_browser_stealth(self.page)
+        
+        # Застосовуємо повну рандомізацію пристрою та fingerprints
+        await self.anti_detection.apply_full_device_randomization(self.context, self.page)
+        
+        # Встановлюємо назву профілю в заголовок браузера
+        await self._set_browser_title(profile_name)
         
         # Спробуємо відновити сесію або перейти на Twitter
         try:
@@ -247,26 +556,85 @@ class TwitterAPI:
     #     except Exception as e: # Видалено
     #         self.logger.error(f"Error checking auth status: {e}") # Видалено
     #         return False # Видалено
+    
+    async def like_tweet_undetected(self, tweet_url: str) -> bool:
+        """Лайкає твіт через undetected браузер"""
+        try:
+            self.logger.info(f"Liking tweet with undetected browser: {tweet_url}")
+            
+            # Переходимо до твіту
+            self.undetected_browser.navigate_to(tweet_url)
+            
+            # Чекаємо завантаження
+            import time
+            time.sleep(random.uniform(2, 4))
+            
+            # Знаходимо кнопку лайка
+            from selenium.webdriver.common.by import By
+            from selenium.common.exceptions import TimeoutException, NoSuchElementException
+            
+            like_selectors = [
+                '[data-testid="like"]',
+                '[aria-label*="Like"]',
+                '[role="button"][aria-label*="like" i]'
+            ]
+            
+            for selector in like_selectors:
+                try:
+                    like_button = self.browser.find_element(By.CSS_SELECTOR, selector)
+                    if like_button and like_button.is_enabled():
+                        # Симулюємо людську поведінку
+                        time.sleep(random.uniform(0.5, 1.5))
+                        
+                        # Клікаємо
+                        like_button.click()
+                        
+                        # Чекаємо результат
+                        time.sleep(random.uniform(1, 2))
+                        
+                        self.logger.info("Tweet liked successfully with undetected browser")
+                        return True
+                        
+                except (NoSuchElementException, TimeoutException):
+                    continue
+            
+            self.logger.warning("Could not find like button")
+            return False
+            
+        except Exception as e:
+            self.logger.error(f"Error liking tweet with undetected browser: {e}")
+            return False
         
     async def close(self):
-        # Properly close persistent context and Playwright
+        # Properly close all browsers and contexts
         try:
-            # Перевірка: чи всі дії завершені перед закриттям
+            # Закриваємо undetected браузер
+            if hasattr(self, 'undetected_browser') and self.undetected_browser:
+                try:
+                    self.undetected_browser.close()
+                    self.logger.info("Undetected browser closed")
+                except Exception as e:
+                    self.logger.error(f"Error closing undetected browser: {e}")
+            
+            # Перевірка: чи всі дії завершені перед закриттям Playwright
             if hasattr(self, 'page') and self.page:
                 try:
                     # Чекаємо, поки не буде активних мережевих запитів (networkidle)
                     await self.page.wait_for_load_state('networkidle', timeout=2000)
                 except Exception as e:
                     self.logger.warning(f"Network not idle before close: {e}")
+            
+            # Закриваємо Playwright браузер
             if hasattr(self, 'context') and self.context:
                 await self.context.close()
                 self.context = None
-            if hasattr(self, 'browser') and self.browser:
+            if hasattr(self, 'browser') and self.browser and hasattr(self.browser, 'close'):
                 await self.browser.close()
                 self.browser = None
             if hasattr(self, 'playwright') and self.playwright:
                 await self.playwright.stop()
                 self.playwright = None
+                
         except Exception as e:
             self.logger.error(f"Error during browser/playwright close: {e}")
         

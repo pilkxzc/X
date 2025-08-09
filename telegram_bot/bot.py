@@ -141,6 +141,8 @@ async def cmd_start(message: types.Message):
             # === СИСТЕМНІ ДІЇ ===
             [KeyboardButton(text="📊 Stats"), KeyboardButton(text="🔄 Створити профілі")],
             [KeyboardButton(text=show_btn), KeyboardButton(text=hide_btn)],
+            [KeyboardButton(text="🧹 Очистити browser data"), KeyboardButton(text="🔍 Device Fingerprints")],
+            [KeyboardButton(text="🔒 Undetected Mode"), KeyboardButton(text="🎭 Режим браузера")],
             
             # === ПРОКСІ ТА АВТОРИЗАЦІЯ ===
             [KeyboardButton(text="🌐 Призначити проксі"), KeyboardButton(text="🔐 Перевірити авторизацію")],
@@ -1449,5 +1451,339 @@ async def toggle_browser_visibility_callback(callback: types.CallbackQuery):
         else:
             await callback.answer("❌ Помилка при зміні налаштувань!", show_alert=True)
             
+    except Exception as e:
+        await callback.answer(f"❌ Помилка: {str(e)}", show_alert=True)
+
+@dp.message(F.text.contains("🧹 Очистити browser data"))
+async def cmd_cleanup_browser_data(message: types.Message):
+    if not is_admin(message.from_user.id):
+        return await message.reply("Access denied.")
+    
+    try:
+        # Показуємо інформацію про дані браузера
+        profiles_dir = "profiles"
+        
+        if not os.path.exists(profiles_dir):
+            await message.reply("❌ Папка profiles не існує")
+            return
+        
+        profiles_with_data = []
+        total_size = 0
+        
+        for item in os.listdir(profiles_dir):
+            if item.startswith("prof_") and os.path.isdir(os.path.join(profiles_dir, item)):
+                profile_path = os.path.join(profiles_dir, item)
+                browser_data_path = os.path.join(profile_path, "browser_data")
+                
+                if os.path.exists(browser_data_path):
+                    try:
+                        # Простий розрахунок розміру
+                        size = sum(
+                            os.path.getsize(os.path.join(dirpath, filename))
+                            for dirpath, dirnames, filenames in os.walk(browser_data_path)
+                            for filename in filenames
+                        )
+                        total_size += size
+                        profiles_with_data.append(item)
+                    except:
+                        profiles_with_data.append(item)
+        
+        total_size_mb = total_size / (1024 * 1024)
+        
+        response = "🧹 **Дані браузера:**\n\n"
+        response += f"📊 Профілів з даними: {len(profiles_with_data)}\n"
+        response += f"💾 Приблизний розмір: {total_size_mb:.1f} MB\n\n"
+        
+        if profiles_with_data:
+            response += "📁 Профілі з даними:\n"
+            for profile in profiles_with_data[:10]:  # Показуємо перші 10
+                response += f"• {profile}\n"
+            
+            if len(profiles_with_data) > 10:
+                response += f"... та ще {len(profiles_with_data) - 10} профілів\n"
+        
+        response += "\n⚠️ **Увага!** Очищення видалить:\n"
+        response += "• Всі збережені сесії браузера\n"
+        response += "• Історію, кукі, автозаповнення\n"
+        response += "• Налаштування браузера\n\n"
+        response += "✅ Після очищення будуть створені нові чисті профілі"
+        
+        # Додаємо inline кнопки для дій
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🧹 Очистити ВСЕ",
+                    callback_data="cleanup_all_browser_data"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🎯 Очистити вибрано",
+                    callback_data="cleanup_selective_browser_data"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="❌ Скасувати",
+                    callback_data="cancel_cleanup"
+                )
+            ]
+        ])
+        
+        await message.reply(response, reply_markup=keyboard, parse_mode="Markdown")
+        
+    except Exception as e:
+        await message.reply(f"❌ Помилка: {str(e)}")
+
+@dp.callback_query(F.data == "cleanup_all_browser_data")
+async def cleanup_all_browser_data_callback(callback: types.CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        return await callback.answer("Access denied.")
+    
+    try:
+        import shutil
+        
+        profiles_dir = "profiles"
+        cleaned_count = 0
+        
+        for item in os.listdir(profiles_dir):
+            if item.startswith("prof_") and os.path.isdir(os.path.join(profiles_dir, item)):
+                profile_path = os.path.join(profiles_dir, item)
+                browser_data_path = os.path.join(profile_path, "browser_data")
+                
+                if os.path.exists(browser_data_path):
+                    try:
+                        shutil.rmtree(browser_data_path)
+                        cleaned_count += 1
+                    except Exception as e:
+                        logging.getLogger('BrowserCleanup').error(f"Error cleaning {item}: {e}")
+        
+        await callback.answer(
+            f"✅ Очищено {cleaned_count} профілів!\n"
+            "Нові чисті профілі будуть створені при запуску.",
+            show_alert=True
+        )
+        
+        # Оновлюємо повідомлення
+        response = f"🧹 **Очищення завершено!**\n\n"
+        response += f"✅ Очищено профілів: {cleaned_count}\n"
+        response += f"💡 При наступному запуску браузерів будуть створені нові чисті профілі\n"
+        response += f"🔄 Всі налаштування, сесії та дані браузера скинуті"
+        
+        await callback.message.edit_text(response, parse_mode="Markdown")
+        
+    except Exception as e:
+        await callback.answer(f"❌ Помилка: {str(e)}", show_alert=True)
+
+@dp.callback_query(F.data == "cancel_cleanup")
+async def cancel_cleanup_callback(callback: types.CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        return await callback.answer("Access denied.")
+    
+    await callback.answer("❌ Очищення скасовано", show_alert=True)
+    await callback.message.edit_text("❌ Очищення browser data скасовано")
+
+@dp.message(F.text.contains("🔍 Device Fingerprints"))
+async def cmd_device_fingerprints(message: types.Message):
+    if not is_admin(message.from_user.id):
+        return await message.reply("Access denied.")
+    
+    try:
+        from core.anti_detection import DeviceFingerprintManager
+        
+        profiles_dir = "profiles"
+        
+        if not os.path.exists(profiles_dir):
+            await message.reply("❌ Папка profiles не існує")
+            return
+        
+        fingerprints_info = []
+        
+        for item in os.listdir(profiles_dir):
+            if item.startswith("prof_") and os.path.isdir(os.path.join(profiles_dir, item)):
+                profile_path = os.path.join(profiles_dir, item)
+                
+                try:
+                    # Створюємо fingerprint manager для профілю
+                    dfm = DeviceFingerprintManager(profile_path)
+                    fingerprint = dfm.get_fingerprint()
+                    
+                    if fingerprint:
+                        info = {
+                            "profile": item,
+                            "device_id": fingerprint["device_id"][:8] + "...",
+                            "platform": fingerprint["hardware"]["platform"],
+                            "screen": f"{fingerprint['browser']['screen_width']}x{fingerprint['browser']['screen_height']}",
+                            "language": fingerprint["language"]["language"],
+                            "timezone": fingerprint["timezone"]["timezone"],
+                            "created": fingerprint["created_at"][:10]  # Тільки дата
+                        }
+                        fingerprints_info.append(info)
+                        
+                except Exception as e:
+                    fingerprints_info.append({
+                        "profile": item,
+                        "error": str(e)[:50] + "..." if len(str(e)) > 50 else str(e)
+                    })
+        
+        if not fingerprints_info:
+            await message.reply("❌ Профілі з device fingerprints не знайдені")
+            return
+        
+        # Формуємо відповідь
+        response = "🔍 **Device Fingerprints:**\n\n"
+        
+        for info in fingerprints_info[:10]:  # Показуємо перші 10
+            if "error" in info:
+                response += f"❌ **{info['profile']}**: {info['error']}\n\n"
+            else:
+                response += f"🤖 **{info['profile']}**\n"
+                response += f"   🆔 ID: `{info['device_id']}`\n"
+                response += f"   💻 Platform: {info['platform']}\n"
+                response += f"   📱 Screen: {info['screen']}\n"
+                response += f"   🌍 Language: {info['language']}\n"
+                response += f"   🕐 Timezone: {info['timezone']}\n"
+                response += f"   📅 Created: {info['created']}\n\n"
+        
+        if len(fingerprints_info) > 10:
+            response += f"... та ще {len(fingerprints_info) - 10} профілів\n\n"
+        
+        response += "💡 **Кожен профіль має унікальний device fingerprint**\n"
+        response += "🔒 Включає: Canvas, WebGL, Audio, Hardware fingerprints\n"
+        response += "🍪 Рандомні кукі та browser state\n"
+        response += "🎯 Повна імітація нового пристрою"
+        
+        # Додаємо inline кнопки
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🔄 Регенерувати всі",
+                    callback_data="regenerate_all_fingerprints"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🎯 Регенерувати вибрані",
+                    callback_data="regenerate_selective_fingerprints"
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="📊 Детальна статистика",
+                    callback_data="detailed_fingerprint_stats"
+                )
+            ]
+        ])
+        
+        await message.reply(response, reply_markup=keyboard, parse_mode="Markdown")
+        
+    except Exception as e:
+        await message.reply(f"❌ Помилка: {str(e)}")
+
+@dp.callback_query(F.data == "regenerate_all_fingerprints")
+async def regenerate_all_fingerprints_callback(callback: types.CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        return await callback.answer("Access denied.")
+    
+    try:
+        profiles_dir = "profiles"
+        regenerated_count = 0
+        
+        for item in os.listdir(profiles_dir):
+            if item.startswith("prof_") and os.path.isdir(os.path.join(profiles_dir, item)):
+                profile_path = os.path.join(profiles_dir, item)
+                fingerprint_file = os.path.join(profile_path, "device_fingerprint.json")
+                
+                # Видаляємо старий fingerprint файл
+                if os.path.exists(fingerprint_file):
+                    try:
+                        os.remove(fingerprint_file)
+                        regenerated_count += 1
+                    except Exception as e:
+                        logging.getLogger('FingerprintRegen').error(f"Error removing {item}: {e}")
+        
+        await callback.answer(
+            f"✅ Регенеровано {regenerated_count} fingerprints!\n"
+            "Нові fingerprints будуть створені при запуску профілів.",
+            show_alert=True
+        )
+        
+        # Оновлюємо повідомлення
+        response = f"🔄 **Регенерація завершена!**\n\n"
+        response += f"✅ Регенеровано fingerprints: {regenerated_count}\n"
+        response += f"💡 При наступному запуску будуть створені нові унікальні fingerprints\n"
+        response += f"🔒 Кожен профіль матиме повністю новий device identity"
+        
+        await callback.message.edit_text(response, parse_mode="Markdown")
+        
+    except Exception as e:
+        await callback.answer(f"❌ Помилка: {str(e)}", show_alert=True)
+
+@dp.callback_query(F.data == "detailed_fingerprint_stats")
+async def detailed_fingerprint_stats_callback(callback: types.CallbackQuery):
+    if not is_admin(callback.from_user.id):
+        return await callback.answer("Access denied.")
+    
+    try:
+        from core.anti_detection import DeviceFingerprintManager
+        
+        profiles_dir = "profiles"
+        platforms = {}
+        languages = {}
+        timezones = {}
+        total_profiles = 0
+        
+        for item in os.listdir(profiles_dir):
+            if item.startswith("prof_") and os.path.isdir(os.path.join(profiles_dir, item)):
+                profile_path = os.path.join(profiles_dir, item)
+                
+                try:
+                    dfm = DeviceFingerprintManager(profile_path)
+                    fingerprint = dfm.get_fingerprint()
+                    
+                    if fingerprint:
+                        total_profiles += 1
+                        
+                        # Збираємо статистику
+                        platform = fingerprint["hardware"]["platform"]
+                        platforms[platform] = platforms.get(platform, 0) + 1
+                        
+                        language = fingerprint["language"]["language"]
+                        languages[language] = languages.get(language, 0) + 1
+                        
+                        timezone = fingerprint["timezone"]["timezone"]
+                        timezones[timezone] = timezones.get(timezone, 0) + 1
+                        
+                except Exception:
+                    pass
+        
+        response = f"📊 **Детальна статистика fingerprints**\n\n"
+        response += f"📁 Всього профілів: {total_profiles}\n\n"
+        
+        # Статистика платформ
+        response += "💻 **Платформи:**\n"
+        for platform, count in sorted(platforms.items(), key=lambda x: x[1], reverse=True):
+            percentage = (count / total_profiles * 100) if total_profiles > 0 else 0
+            response += f"   • {platform}: {count} ({percentage:.1f}%)\n"
+        
+        response += "\n🌍 **Мови:**\n"
+        for lang, count in sorted(languages.items(), key=lambda x: x[1], reverse=True)[:5]:
+            percentage = (count / total_profiles * 100) if total_profiles > 0 else 0
+            response += f"   • {lang}: {count} ({percentage:.1f}%)\n"
+        
+        response += "\n🕐 **Часові зони:**\n"
+        for tz, count in sorted(timezones.items(), key=lambda x: x[1], reverse=True)[:5]:
+            percentage = (count / total_profiles * 100) if total_profiles > 0 else 0
+            response += f"   • {tz}: {count} ({percentage:.1f}%)\n"
+        
+        response += f"\n🔒 **Унікальність:**\n"
+        response += f"   • Кожен профіль має унікальний Canvas fingerprint\n"
+        response += f"   • Кожен профіль має унікальний WebGL fingerprint\n"
+        response += f"   • Кожен профіль має унікальний Audio fingerprint\n"
+        response += f"   • Рандомні hardware характеристики\n"
+        response += f"   • Унікальні кукі та browser state"
+        
+        await callback.message.edit_text(response, parse_mode="Markdown")
+        
     except Exception as e:
         await callback.answer(f"❌ Помилка: {str(e)}", show_alert=True)
